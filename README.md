@@ -39,7 +39,9 @@ VRChat アバターのギミック制作など、Animation Clip をたくさん�
 ## インストール
 
 ### ALCOM / VCC から
-準備中です。
+1. ALCOM または VCC の「リポジトリを追加」に、次の URL を入力します。
+   `https://reis-mawile.github.io/vpm-repos/index.json`
+2. プロジェクトの管理画面で「Animation Clip Editor」を追加します。
 
 ### 手動
 1. このリポジトリの内容を、Unity プロジェクトの `Packages/jp.reis-mawile.animation-clip-editor/` に置きます。
