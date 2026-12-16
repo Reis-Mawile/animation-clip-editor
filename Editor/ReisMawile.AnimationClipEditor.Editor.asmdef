@@ -1,0 +1,16 @@
+{
+    "name": "ReisMawile.AnimationClipEditor.Editor",
+    "rootNamespace": "ReisMawile.AnimationClipEditor",
+    "references": [],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
