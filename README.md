@@ -22,7 +22,7 @@ VRChat アバターのギミック制作など、Animation Clip をたくさん�
 ### パラメータ検索（Clip 生成・Clip 編集で共通）
 - Material のシェーダープロパティだけでなく、BlendShape・Transform・GameObject の表示/非表示・各コンポーネントの値など、Animation ウィンドウの「Add Property」と同じ範囲から検索できます。
 - 「種類」での絞り込みと、プロパティ名・オブジェクトのパスでの文字検索ができます。
-- 同じプロパティは 1 行にまとめて表示され、まとめて選ぶことも、`▶` で開いてオブジェクトごとに個別に選ぶこともできます。
+- 検索結果は「種類（`[VRCContactReceiver]` など）→ プロパティ → オブジェクト」の 3 段で表示されます。プロパティごとのまとめ選択と、`▶` で開いてオブジェクトごとの個別選択ができます。
 
 ### Missing 修正
 - Animation Clip 1 つ、または Animator Controller 内の全 Animation Clip を対象に、参照切れのカーブを検索します。
@@ -46,7 +46,7 @@ VRChat アバターのギミック制作など、Animation Clip をたくさん�
 2. Unity に戻ると自動で読み込まれます。
 
 ## 使い方
-1. メニューの **Tools > Animation Clip Editor** でウィンドウを開きます。
+1. メニューの **Tools > REIS's Tools > Animation Clip Editor** でウィンドウを開きます。
 2. 上部の欄を指定します。
    - **Animator Root**：Animator が付いているオブジェクト（アバターのルートなど）。Animation Clip 内のパスの基準になります。
    - **検索の範囲**：このオブジェクトと子孫を検索の対象にします。アバター全体から探す場合は Animator Root と同じものを指定します。

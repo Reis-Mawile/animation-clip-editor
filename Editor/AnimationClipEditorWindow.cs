@@ -32,7 +32,7 @@ namespace ReisMawile.AnimationClipEditor
 
         private const float SecondKeyTime = 1f / 60f;
 
-        [MenuItem("Tools/Animation Clip Editor")]
+        [MenuItem("Tools/REIS's Tools/Animation Clip Editor")]
         private static void Open()
         {
             GetWindow<AnimationClipEditorWindow>("Animation Clip Editor");

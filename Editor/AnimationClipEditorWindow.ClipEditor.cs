@@ -32,7 +32,7 @@ namespace ReisMawile.AnimationClipEditor
         private string bindingSearchText = "";
         // 選択はカーブ単位（BindingEntry.Id）で持つので、まとめ選択と個別選択を混ぜられる
         [NonSerialized] private HashSet<string> selectedBindingIds = new HashSet<string>();
-        // 開いている行（検索は "s:"、クリップ一覧は "c:" + グループキー）
+        // 開いている行（検索は "st:" 種類 / "s:" プロパティ、Clip 一覧は "ct:" 種類 / "c:" プロパティ + キー）
         [NonSerialized] private HashSet<string> expandedGroupKeys = new HashSet<string>();
 
         // ---- 検索候補のキャッシュ（検索の範囲の配下の全バインディング） ----
@@ -40,13 +40,13 @@ namespace ReisMawile.AnimationClipEditor
         [NonSerialized] private GameObject cachedSearchRoot;
         [NonSerialized] private GameObject cachedBindingRoot;
         [NonSerialized] private bool cachedBindingIncludeInactive;
-        [NonSerialized] private List<BindingGroup> cachedSearchGroups;
+        [NonSerialized] private List<BindingTypeGroup> cachedSearchGroups;
         [NonSerialized] private string cachedSearchKey;
 
         // ---- クリップ内容のキャッシュ ----
         [NonSerialized] private List<BindingEntry> cachedClipBindings;
         [NonSerialized] private HashSet<string> cachedClipBindingIds;
-        [NonSerialized] private List<BindingGroup> cachedClipGroups;
+        [NonSerialized] private List<BindingTypeGroup> cachedClipGroups;
         [NonSerialized] private int cachedClipMissingCount;
         [NonSerialized] private string cachedClipReadOnlyReason; // null なら編集できる
         [NonSerialized] private AnimationClip cachedClip;
@@ -58,10 +58,16 @@ namespace ReisMawile.AnimationClipEditor
         private string editMessage = "";
         [NonSerialized] private GUIStyle missingLabelStyle;
         [NonSerialized] private GUIStyle rowButtonStyle;
+        [NonSerialized] private GUIStyle typeHeaderStyle;
+        [NonSerialized] private GUIStyle typeHeaderMissingStyle;
+        [NonSerialized] private GUIStyle typeRowStyle; // 種類の段の行（背景色と上下の余白）
+        [NonSerialized] private Texture2D typeRowBackground;
 
         // 一度に描画する行数の上限（多すぎると GUI が重くなるため）
         private const int MaxSearchRows = 300;
         private const float ChildIndent = 24f;
+        // 一度にこれより多いカーブを削除するときは確認する
+        private const int BulkConfirmThreshold = 100;
 
         // Color / Vector / Transform などの成分接尾辞
         private static readonly Regex ComponentSuffix = new Regex(@"\.(x|y|z|w|r|g|b|a)$");
@@ -84,13 +90,25 @@ namespace ReisMawile.AnimationClipEditor
             public MissingKind Missing; // Animator Root から見たときの欠落の種類（クリップ内のみで使用）
         }
 
-        // 同じプロパティを全オブジェクト分まとめたもの（親の行）。Entries が個別の行になる
+        // 同じプロパティを全オブジェクト分まとめたもの（プロパティの段）。Entries が場所の段になる
         private class BindingGroup
         {
             public string Key;
             public string BaseName;
             public string Label;
+            public string TypeKey;   // 種類の段のキー
+            public string TypeLabel; // 種類の段の表示名（Material / BlendShape / 型名）
             public List<BindingEntry> Entries = new List<BindingEntry>();
+        }
+
+        // 同じ種類（コンポーネントの型など）のプロパティをまとめたもの（種類の段）
+        private class BindingTypeGroup
+        {
+            public string Key;
+            public string Label;
+            public int SortOrder;
+            public List<BindingGroup> Groups = new List<BindingGroup>();
+            public List<BindingEntry> AllEntries = new List<BindingEntry>();
         }
 
         private void OnEnable()
@@ -101,6 +119,13 @@ namespace ReisMawile.AnimationClipEditor
         private void OnDisable()
         {
             Undo.undoRedoPerformed -= OnUndoRedo;
+            // 背景色用のテクスチャは自動では消えないので、閉じるとき・再読み込み時に破棄する
+            if (typeRowBackground != null)
+            {
+                DestroyImmediate(typeRowBackground);
+                typeRowBackground = null;
+            }
+            typeRowStyle = null;
         }
 
         private void OnUndoRedo()
@@ -120,6 +145,28 @@ namespace ReisMawile.AnimationClipEditor
             if (rowButtonStyle == null)
             {
                 rowButtonStyle = new GUIStyle(GUI.skin.button) { alignment = TextAnchor.MiddleLeft };
+            }
+            if (typeHeaderStyle == null)
+            {
+                // 種類の段の見出し。折り返して横幅を押し広げないようにする
+                typeHeaderStyle = new GUIStyle(EditorStyles.boldLabel) { wordWrap = true };
+                typeHeaderMissingStyle = new GUIStyle(typeHeaderStyle);
+                typeHeaderMissingStyle.normal.textColor = missingLabelStyle.normal.textColor;
+            }
+            if (typeRowStyle == null || typeRowBackground == null)
+            {
+                // 種類の段を見分けやすくするため、薄い背景色と上下の余白を付ける
+                typeRowBackground = new Texture2D(1, 1) { hideFlags = HideFlags.HideAndDontSave };
+                typeRowBackground.SetPixel(0, 0, EditorGUIUtility.isProSkin
+                    ? new Color(1f, 1f, 1f, 0.08f)
+                    : new Color(0f, 0f, 0f, 0.10f));
+                typeRowBackground.Apply();
+                typeRowStyle = new GUIStyle
+                {
+                    padding = new RectOffset(2, 2, 4, 4),
+                    margin = new RectOffset(0, 0, 3, 1),
+                };
+                typeRowStyle.normal.background = typeRowBackground;
             }
         }
 
@@ -201,51 +248,79 @@ namespace ReisMawile.AnimationClipEditor
                 EditorGUILayout.HelpBox($"この Animation Clip は編集できません（{cachedClipReadOnlyReason}）。追加・削除はできません。", MessageType.Warning);
             }
 
-            List<BindingGroup> groups = cachedClipGroups;
+            List<BindingTypeGroup> typeGroups = cachedClipGroups;
             EditorGUILayout.LabelField(
-                $"{groups.Count} 項目（カーブ {cachedClipBindings.Count} 本）" +
+                $"{typeGroups.Count} 種類 / {typeGroups.Sum(t => t.Groups.Count)} プロパティ（カーブ {cachedClipBindings.Count} 本）" +
                 (cachedClipMissingCount > 0 ? $"　※Animator Root から見つからないもの {cachedClipMissingCount} 本" : ""),
                 EditorStyles.miniLabel);
-            if (groups.Count == 0) return;
+            if (typeGroups.Count == 0) return;
             bool editable = cachedClipReadOnlyReason == null;
 
             EnsureStyles();
             List<BindingEntry> removeTarget = null;
             clipScroll = EditorGUILayout.BeginScrollView(clipScroll, GUILayout.Height(200));
-            foreach (BindingGroup group in groups)
+            foreach (BindingTypeGroup typeGroup in typeGroups)
             {
-                // 親の行：まとめて削除
-                int missing = group.Entries.Count(e => e.Missing != MissingKind.None);
-                bool expanded;
-                using (new EditorGUILayout.HorizontalScope())
+                // 種類の段：見出しを押すと開閉、「削除」でその種類をまとめて削除
+                int typeMissing = typeGroup.AllEntries.Count(e => e.Missing != MissingKind.None);
+                string typeKey = "ct:" + typeGroup.Key;
+                bool typeExpanded;
+                using (new EditorGUILayout.HorizontalScope(typeRowStyle))
                 {
-                    expanded = DrawExpandToggle("c:" + group.Key);
-                    string label = group.Label + (missing > 0 ? $"   ※見つからない {missing}" : "");
-                    GUILayout.Label(label, missing > 0 ? missingLabelStyle : EditorStyles.label);
+                    typeExpanded = DrawExpandToggle(typeKey);
+                    string typeLabel = $"[{typeGroup.Label}]   {typeGroup.Groups.Count} プロパティ / {typeGroup.AllEntries.Count} カーブ" +
+                                       (typeMissing > 0 ? $"   ※見つからない {typeMissing}" : "");
+                    if (GUILayout.Button(typeLabel, typeMissing > 0 ? typeHeaderMissingStyle : typeHeaderStyle, GUILayout.MinWidth(50)))
+                    {
+                        ToggleExpanded(typeKey);
+                        typeExpanded = !typeExpanded;
+                    }
                     using (new EditorGUI.DisabledScope(!editable))
                     {
                         if (GUILayout.Button("削除", GUILayout.Width(50)))
                         {
-                            removeTarget = group.Entries;
+                            removeTarget = typeGroup.AllEntries;
                         }
                     }
                 }
-                if (!expanded) continue;
+                if (!typeExpanded) continue;
 
-                // 子の行：個別に削除
-                foreach (BindingEntry entry in group.Entries)
+                foreach (BindingGroup group in typeGroup.Groups)
                 {
+                    // プロパティの段：まとめて削除
+                    int missing = group.Entries.Count(e => e.Missing != MissingKind.None);
+                    bool expanded;
                     using (new EditorGUILayout.HorizontalScope())
                     {
                         GUILayout.Space(ChildIndent);
-                        bool isMissing = entry.Missing != MissingKind.None;
-                        GUILayout.Label(EntryLabel(entry) + (isMissing ? "   ※" + MissingLabel(entry.Missing) : ""),
-                            isMissing ? missingLabelStyle : EditorStyles.label);
+                        expanded = DrawExpandToggle("c:" + group.Key);
+                        string label = group.Label + (missing > 0 ? $"   ※見つからない {missing}" : "");
+                        GUILayout.Label(label, missing > 0 ? missingLabelStyle : EditorStyles.label);
                         using (new EditorGUI.DisabledScope(!editable))
                         {
                             if (GUILayout.Button("削除", GUILayout.Width(50)))
                             {
-                                removeTarget = new List<BindingEntry> { entry };
+                                removeTarget = group.Entries;
+                            }
+                        }
+                    }
+                    if (!expanded) continue;
+
+                    // 場所の段：個別に削除
+                    foreach (BindingEntry entry in group.Entries)
+                    {
+                        using (new EditorGUILayout.HorizontalScope())
+                        {
+                            GUILayout.Space(ChildIndent * 2 + 16f);
+                            bool isMissing = entry.Missing != MissingKind.None;
+                            GUILayout.Label(EntryLabel(entry) + (isMissing ? "   ※" + MissingLabel(entry.Missing) : ""),
+                                isMissing ? missingLabelStyle : EditorStyles.label);
+                            using (new EditorGUI.DisabledScope(!editable))
+                            {
+                                if (GUILayout.Button("削除", GUILayout.Width(50)))
+                                {
+                                    removeTarget = new List<BindingEntry> { entry };
+                                }
                             }
                         }
                     }
@@ -255,6 +330,11 @@ namespace ReisMawile.AnimationClipEditor
 
             if (removeTarget != null)
             {
+                if (removeTarget.Count > BulkConfirmThreshold &&
+                    !EditorUtility.DisplayDialog("確認", $"{removeTarget.Count} 本のカーブを削除します。よろしいですか？（Ctrl+Z で元に戻せます）", "削除する", "キャンセル"))
+                {
+                    GUIUtility.ExitGUI();
+                }
                 RemoveBindingsFromClip(removeTarget);
             }
         }
@@ -265,7 +345,7 @@ namespace ReisMawile.AnimationClipEditor
             cachedClipRoot = animatorRoot;
             cachedClipBindings = new List<BindingEntry>();
             cachedClipBindingIds = new HashSet<string>();
-            cachedClipGroups = new List<BindingGroup>();
+            cachedClipGroups = new List<BindingTypeGroup>();
             cachedClipMissingCount = 0;
             cachedClipReadOnlyReason = null;
             if (editClip == null) return;
@@ -282,7 +362,7 @@ namespace ReisMawile.AnimationClipEditor
                 if (entry.Missing != MissingKind.None) cachedClipMissingCount++;
             }
             // 描画のたびにグループ分けし直さないよう、ここで作っておく
-            cachedClipGroups = GroupBindings(cachedClipBindings);
+            cachedClipGroups = GroupByType(GroupBindings(cachedClipBindings));
         }
 
         private bool IsEditClipEditable()
@@ -357,31 +437,43 @@ namespace ReisMawile.AnimationClipEditor
             bindingSearchText = EditorGUILayout.TextField(
                 new GUIContent("検索", "プロパティ名とオブジェクトのパスを対象に検索します"), bindingSearchText);
 
-            List<BindingGroup> groups = GetSearchGroups();
+            List<BindingTypeGroup> typeGroups = GetSearchGroups();
             EnsureStyles();
+            // 検索文字を入れているとき、または「種類」で 1 種類に絞り込んだときは、種類の段を自動で開く
+            // （Other は複数の種類が出るので開かない）
+            bool forceOpen = !string.IsNullOrEmpty(bindingSearchText) ||
+                             (categoryFilter != BindingCategory.All && categoryFilter != BindingCategory.Other);
 
             int rows = 0;
-            int shownGroups = 0;
+            bool truncated = false;
             searchScroll = EditorGUILayout.BeginScrollView(searchScroll, GUILayout.Height(240));
-            foreach (BindingGroup group in groups)
+            foreach (BindingTypeGroup typeGroup in typeGroups)
             {
-                if (rows >= MaxSearchRows) break;
-                bool expanded = DrawSearchGroupRow(group);
+                if (rows >= MaxSearchRows) { truncated = true; break; }
+                bool typeExpanded = DrawSearchTypeRow(typeGroup, forceOpen);
                 rows++;
-                shownGroups++;
-                if (!expanded) continue;
-                foreach (BindingEntry entry in group.Entries)
+                if (!typeExpanded) continue;
+                foreach (BindingGroup group in typeGroup.Groups)
                 {
-                    DrawSearchEntryRow(entry);
+                    if (rows >= MaxSearchRows) { truncated = true; break; }
+                    bool expanded = DrawSearchGroupRow(group);
                     rows++;
+                    if (!expanded) continue;
+                    foreach (BindingEntry entry in group.Entries)
+                    {
+                        if (rows >= MaxSearchRows) { truncated = true; break; }
+                        DrawSearchEntryRow(entry);
+                        rows++;
+                    }
                 }
             }
             EditorGUILayout.EndScrollView();
 
+            int propertyCount = typeGroups.Sum(t => t.Groups.Count);
             EditorGUILayout.LabelField(
-                $"候補 {groups.Count} 件" +
-                (shownGroups < groups.Count ? $"（先頭 {shownGroups} 件のみ表示。検索で絞り込んでください）" : "") +
-                "　▶ で開くとオブジェクトごとに個別選択できます。✓ は Animation Clip に追加済み",
+                $"{typeGroups.Count} 種類 / {propertyCount} プロパティ" +
+                (truncated ? $"（表示は先頭 {MaxSearchRows} 行まで。検索で絞り込んでください）" : "") +
+                "　▶ で開くとプロパティ、さらに開くとオブジェクトごとに選択できます。✓ は Animation Clip に追加済み",
                 EditorStyles.miniLabel);
 
             using (new EditorGUILayout.HorizontalScope())
@@ -394,11 +486,34 @@ namespace ReisMawile.AnimationClipEditor
             }
         }
 
-        // 親の行：押すとグループ内を全選択／全解除。戻り値は開いているかどうか
+        // 種類の段：見出しを押すと開閉だけ（選択はしない）。戻り値は開いているかどうか
+        private bool DrawSearchTypeRow(BindingTypeGroup typeGroup, bool forceOpen)
+        {
+            using (new EditorGUILayout.HorizontalScope(typeRowStyle))
+            {
+                string expandKey = "st:" + typeGroup.Key;
+                bool expanded = forceOpen ? DrawForcedOpenMark() : DrawExpandToggle(expandKey);
+
+                int selectedCount = typeGroup.AllEntries.Count(e => selectedBindingIds.Contains(e.Id));
+
+                string label = (IsInClip(typeGroup.AllEntries) ? "✓ " : "") +
+                               $"[{typeGroup.Label}]   {typeGroup.Groups.Count} プロパティ / {typeGroup.AllEntries.Count} カーブ" +
+                               (selectedCount > 0 ? $"（{selectedCount} 選択）" : "");
+                if (GUILayout.Button(label, typeHeaderStyle, GUILayout.MinWidth(50)) && !forceOpen)
+                {
+                    ToggleExpanded(expandKey);
+                    expanded = !expanded;
+                }
+                return expanded;
+            }
+        }
+
+        // プロパティの段：押すとグループ内を全選択／全解除。戻り値は開いているかどうか
         private bool DrawSearchGroupRow(BindingGroup group)
         {
             using (new EditorGUILayout.HorizontalScope())
             {
+                GUILayout.Space(ChildIndent);
                 bool expanded = DrawExpandToggle("s:" + group.Key);
                 int selectedCount = group.Entries.Count(e => selectedBindingIds.Contains(e.Id));
                 bool all = selectedCount == group.Entries.Count;
@@ -417,12 +532,12 @@ namespace ReisMawile.AnimationClipEditor
             }
         }
 
-        // 子の行：オブジェクトごとの個別選択
+        // 場所の段：オブジェクトごとの個別選択
         private void DrawSearchEntryRow(BindingEntry entry)
         {
             using (new EditorGUILayout.HorizontalScope())
             {
-                GUILayout.Space(ChildIndent);
+                GUILayout.Space(ChildIndent * 2 + 16f);
                 bool selected = selectedBindingIds.Contains(entry.Id);
                 string label = (IsInClip(new[] { entry }) ? "✓ " : "") + EntryLabel(entry);
                 bool now = GUILayout.Toggle(selected, label, rowButtonStyle);
@@ -447,6 +562,18 @@ namespace ReisMawile.AnimationClipEditor
             return now;
         }
 
+        // 検索中など、常に開いている段の印
+        private static bool DrawForcedOpenMark()
+        {
+            GUILayout.Label("▼", EditorStyles.label, GUILayout.Width(16));
+            return true;
+        }
+
+        private void ToggleExpanded(string key)
+        {
+            if (!expandedGroupKeys.Remove(key)) expandedGroupKeys.Add(key);
+        }
+
         private bool IsInClip(IEnumerable<BindingEntry> entries)
         {
             return mode == 1 && editClip != null && cachedClipBindingIds != null &&
@@ -460,7 +587,7 @@ namespace ReisMawile.AnimationClipEditor
         }
 
         // 種類・検索文字が変わったときだけ絞り込み結果を作り直す
-        private List<BindingGroup> GetSearchGroups()
+        private List<BindingTypeGroup> GetSearchGroups()
         {
             string key = $"{categoryFilter}|{bindingSearchText}";
             if (cachedSearchGroups != null && key == cachedSearchKey) return cachedSearchGroups;
@@ -477,7 +604,7 @@ namespace ReisMawile.AnimationClipEditor
                     e.Binding.path.IndexOf(bindingSearchText, StringComparison.OrdinalIgnoreCase) >= 0);
             }
 
-            cachedSearchGroups = GroupBindings(filtered);
+            cachedSearchGroups = GroupByType(GroupBindings(filtered));
             cachedSearchKey = key;
             return cachedSearchGroups;
         }
@@ -674,9 +801,23 @@ namespace ReisMawile.AnimationClipEditor
             foreach (BindingGroup group in byKey.Values)
             {
                 BindingEntry first = group.Entries[0];
-                string typeLabel = first.Category == BindingCategory.Material ? "Material" : first.Binding.type?.Name;
+                switch (first.Category)
+                {
+                    case BindingCategory.Material:
+                        group.TypeKey = "material";
+                        group.TypeLabel = "Material";
+                        break;
+                    case BindingCategory.BlendShape:
+                        group.TypeKey = "blendshape";
+                        group.TypeLabel = "BlendShape";
+                        break;
+                    default:
+                        group.TypeKey = first.Binding.type?.FullName ?? "";
+                        group.TypeLabel = first.Binding.type?.Name ?? "?";
+                        break;
+                }
                 int objectCount = group.Entries.Select(e => e.Binding.path).Distinct().Count();
-                group.Label = $"{group.BaseName}   [{typeLabel}]   {objectCount} オブジェクト";
+                group.Label = $"{group.BaseName}   {objectCount} オブジェクト";
                 group.Entries.Sort((a, b) => string.Compare(EntryLabel(a), EntryLabel(b), StringComparison.OrdinalIgnoreCase));
             }
 
@@ -686,10 +827,48 @@ namespace ReisMawile.AnimationClipEditor
                 .ToList();
         }
 
-        // 子の行の表示：パスと（成分付きの）プロパティ名
+        // プロパティの段を種類ごとにまとめる。Material・BlendShape・GameObject・Transform を先頭に、残りは型名の順
+        private static List<BindingTypeGroup> GroupByType(List<BindingGroup> groups)
+        {
+            var byKey = new Dictionary<string, BindingTypeGroup>();
+            foreach (BindingGroup group in groups)
+            {
+                if (!byKey.TryGetValue(group.TypeKey, out BindingTypeGroup typeGroup))
+                {
+                    typeGroup = new BindingTypeGroup
+                    {
+                        Key = group.TypeKey,
+                        Label = group.TypeLabel,
+                        SortOrder = TypeSortOrder(group.TypeKey),
+                    };
+                    byKey.Add(group.TypeKey, typeGroup);
+                }
+                typeGroup.Groups.Add(group);
+                typeGroup.AllEntries.AddRange(group.Entries);
+            }
+            return byKey.Values
+                .OrderBy(t => t.SortOrder)
+                .ThenBy(t => t.Label, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        private static int TypeSortOrder(string typeKey)
+        {
+            if (typeKey == "material") return 0;
+            if (typeKey == "blendshape") return 1;
+            if (typeKey == typeof(GameObject).FullName) return 2;
+            if (typeKey == typeof(Transform).FullName) return 3;
+            return 4;
+        }
+
+        // 場所の段の表示：パス（Color などの成分カーブは、後ろに成分名を付ける）
         private static string EntryLabel(BindingEntry entry)
         {
-            return $"{DisplayPath(entry.Binding.path)}   {entry.Binding.propertyName}";
+            string prop = entry.Binding.propertyName;
+            string suffix = prop.Length > entry.BaseName.Length && prop.StartsWith(entry.BaseName, StringComparison.Ordinal)
+                ? "   " + prop.Substring(entry.BaseName.Length)
+                : "";
+            return DisplayPath(entry.Binding.path) + suffix;
         }
 
         private static string DisplayPath(string path)

@@ -1,10 +1,10 @@
 {
   "name": "jp.reis-mawile.animation-clip-editor",
   "displayName": "Animation Clip Editor",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "unity": "2022.3",
   "license": "MIT",
-  "url": "https://github.com/Reis-Mawile/animation-clip-editor/releases/download/0.1.0/jp.reis-mawile.animation-clip-editor-0.1.0.zip",
+  "url": "https://github.com/Reis-Mawile/animation-clip-editor/releases/download/0.1.1/jp.reis-mawile.animation-clip-editor-0.1.1.zip",
   "description": "Animation Clip の生成・パラメータ編集・Missing の検索と修正を行うエディタ拡張。",
   "author": {
     "name": "Reis-Mawile",
