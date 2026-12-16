@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reis-Mawile VPM Repository</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 760px; margin: 40px auto; padding: 0 16px; line-height: 1.7; color: #222; }
+    h1 { font-size: 1.6em; margin-bottom: 0.2em; }
+    .buttons { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0; }
+    .button { display: inline-block; padding: 10px 18px; border-radius: 6px; border: none; font-size: 1em; cursor: pointer; text-decoration: none; }
+    .primary { background: #2563eb; color: #fff; }
+    .secondary { background: #e5e7eb; color: #222; }
+    code { background: #f3f4f6; padding: 2px 6px; border-radius: 4px; word-break: break-all; }
+    .package { border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px 16px; margin: 12px 0; }
+    .package h3 { margin: 0 0 4px; }
+    .muted { color: #666; font-size: 0.9em; }
+  </style>
+</head>
+<body>
+  <h1>Reis-Mawile VPM Repository</h1>
+  <p>Reis-Mawile が制作した Unity / VRChat 向けパッケージを、ALCOM や VCC からインストールするための VPM リポジトリです。</p>
+
+  <div class="buttons">
+    <a class="button primary" href="vcc://vpm/addRepo?url=https://reis-mawile.github.io/vpm-repos/index.json">Add to VCC / ALCOM</a>
+    <button class="button secondary" id="copy">URL をコピー</button>
+  </div>
+  <p>ボタンで追加できない場合は、ALCOM / VCC の「リポジトリを追加」に次の URL を入力してください。<br>
+    <code id="url">https://reis-mawile.github.io/vpm-repos/index.json</code></p>
+
+  <h2>収録パッケージ</h2>
+  <div class="package">
+    <h3><a href="https://github.com/Reis-Mawile/animation-clip-editor">Animation Clip Editor</a></h3>
+    <div>Animation Clip の生成・パラメータ編集・Missing の検索と修正を行うエディタ拡張。</div>
+    <div class="muted">jp.reis-mawile.animation-clip-editor ／ MIT License</div>
+  </div>
+
+  <script>
+    document.getElementById('copy').addEventListener('click', function () {
+      var url = document.getElementById('url').textContent;
+      navigator.clipboard.writeText(url).then(function () {
+        document.getElementById('copy').textContent = 'コピーしました';
+      });
+    });
+  </script>
+</body>
+</html>
